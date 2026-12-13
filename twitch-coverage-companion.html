@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Twitch Coverage Companion</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1220">
+<meta name="claude:search" content="A read-only Twitch chat tracker that checks whether you posted in at least 80% of five-minute windows during a livestream. Dark, mobile-first dashboard with a window-by-window timeline, reminders and suggested replies you review yourself.">
+<link rel="manifest" href='data:application/manifest+json,{"name":"Twitch Coverage Companion","short_name":"Coverage","display":"standalone","background_color":"#0d1220","theme_color":"#0d1220","start_url":"."}'>
+<style>
+:root{--bg:#0d1220;--panel:#151c30;--line:#26304d;--text:#e8ecf8;--mute:#8d97b5;--ok:#37d0a8;--bad:#ff6f6f;--warn:#ffbf47;--tw:#a98bff;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding:env(safe-area-inset-top,0) 0 calc(84px + env(safe-area-inset-bottom,0))}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px;flex-wrap:wrap}
+h1{font-size:17px;margin:0;font-weight:650}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:12px;padding:3px 9px;border-radius:99px;border:1px solid var(--line);color:var(--mute)}
+.chip.on{color:var(--ok);border-color:var(--ok)}.chip.warn{color:var(--warn);border-color:var(--warn)}.chip.bad{color:var(--bad);border-color:var(--bad)}
+main{display:grid;gap:10px;padding:0 12px;max-width:560px;margin:0 auto}
+@media(min-width:860px){main{max-width:920px;grid-template-columns:1fr 1fr;align-items:start}.wide{grid-column:1/-1}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{font-size:13px;margin:0 0 8px;color:var(--mute);font-weight:600}
+.pct{font-size:56px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.bar{position:relative;height:10px;background:#0a0f1c;border-radius:6px;margin:12px 0 6px;overflow:visible}
+.bar i{display:block;height:100%;border-radius:6px;background:var(--ok)}.bar.low i{background:var(--bad)}
+.bar b{position:absolute;left:80%;top:-4px;height:18px;width:2px;background:var(--text)}
+.tick{font-size:12px;color:var(--mute);display:flex;justify-content:space-between}
+.verdict{margin-top:10px;font-weight:600}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}.mute{color:var(--mute)}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.stat{background:#0f1526;border-radius:10px;padding:10px}
+.stat b{display:block;font-size:26px;font-variant-numeric:tabular-nums;line-height:1.1}.stat span{font-size:12px;color:var(--mute)}
+.small{font-size:12px;color:var(--mute);margin:6px 0 0}
+.strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(22px,1fr));gap:4px}
+.strip i{aspect-ratio:1;border-radius:5px;background:var(--bad);opacity:.85}
+.strip i.c{background:var(--ok);opacity:1}
+.strip i.u{background:repeating-linear-gradient(45deg,#5b2a33 0 3px,#3a1a22 3px 6px);opacity:1}
+.strip i.x{background:transparent;border:2px dotted var(--warn);opacity:1}
+.strip i.n{background:transparent;border:2px solid var(--warn);opacity:1}
+.strip i.n.c{background:var(--ok)}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--mute);margin-top:8px}
+label{display:block;font-size:12px;color:var(--mute);margin:8px 0 3px}
+input[type=text],input[type=datetime-local],input[type=number]{width:100%;background:#0a0f1c;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:10px;font:inherit}
+.row{display:flex;gap:8px;align-items:center}
+.sw{display:flex;justify-content:space-between;align-items:center;padding:6px 0}
+.sw input{width:22px;height:22px}
+.chat{max-height:260px;overflow:auto;display:grid;gap:4px;font-size:13px}
+.chat p{margin:0;word-break:break-word}.chat .own{color:var(--tw);font-weight:600}.chat span{color:var(--mute)}
+.alert{background:#3a2a0c;border:1px solid var(--warn);color:var(--warn);border-radius:10px;padding:10px;margin-bottom:8px;font-weight:600}
+.sug{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.sug button{background:#0f1526;border:1px solid var(--line);color:var(--text);border-radius:99px;padding:8px 12px;font:inherit;font-size:13px}
+.bar-ctl{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0));background:rgba(13,18,32,.96);border-top:1px solid var(--line);max-width:none;justify-content:center}
+.bar-ctl button{flex:1;max-width:340px;min-height:52px;border-radius:12px;border:0;font:inherit;font-weight:650;font-size:16px;color:#06130f;background:var(--ok)}
+.bar-ctl button.sec{background:#222c48;color:var(--text);flex:0 0 38%}
+.bar-ctl button.pause{background:var(--warn)}
+.bar-ctl button.arm{background:var(--bad);color:#190606}
+button:focus-visible,input:focus-visible{outline:2px solid var(--tw);outline-offset:2px}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>Twitch Coverage Companion</h1><div class="chips"><span class="chip" id="cConn"></span><span class="chip" id="cRun"></span></div></header>
+<main>
+<section class="card wide" id="setup">
+ <h2>Session setup</h2>
+ <label for="ch">Channel to watch</label><input type="text" id="ch" placeholder="channel name" autocapitalize="none" autocomplete="off">
+ <label for="us">Your Twitch username</label><input type="text" id="us" placeholder="your username" autocapitalize="none" autocomplete="off">
+ <label for="ss">Stream start time (optional, if the stream began before you opened this)</label><input type="datetime-local" id="ss">
+ <label for="ml">Minimum characters for a message to count</label><input type="number" id="ml" min="1" max="500" value="1">
+ <p class="small">Windows between the stream start and your first tracked moment count as missed. Without a start time, tracking begins now and the stream may have started earlier.</p>
+ <p class="bad small" id="err"></p>
+</section>
+<section class="card hide" id="sumC"><h2>Tracking</h2><div id="sum"></div></section>
+
+<section class="card" id="hero">
+ <h2>Coverage</h2>
+ <div class="pct" id="pct">–</div>
+ <div class="bar" id="bar"><i id="barI" style="width:0"></i><b></b></div>
+ <div class="tick"><span>0%</span><span>80% target</span><span>100%</span></div>
+ <div class="verdict" id="verdict"></div>
+ <p class="small" id="basis"></p>
+</section>
+
+<section class="card">
+ <h2>Current five-minute window</h2>
+ <div class="row" style="justify-content:space-between"><div class="pct" style="font-size:40px" id="cd">--:--</div><div id="curState" class="verdict"></div></div>
+ <div class="bar" style="margin-bottom:0"><i id="winI" style="width:0;background:var(--warn)"></i></div>
+ <p class="small">Session time <b id="el">00:00:00</b>. Paused time is not counted.</p>
+</section>
+
+<section class="card">
+ <h2>Windows</h2>
+ <div class="grid">
+  <div class="stat"><b id="sC" class="ok">0</b><span>Covered</span></div>
+  <div class="stat"><b id="sM" class="bad">0</b><span>Missed</span></div>
+  <div class="stat"><b id="sT">0</b><span>Total so far</span></div>
+  <div class="stat"><b id="sR">–</b><span>Needed in a row</span></div>
+ </div>
+ <p class="small">A finished window is missed for good. Extra messages in a window never count twice.</p>
+</section>
+
+<section class="card">
+ <h2>Timeline</h2>
+ <div class="strip" id="strip"></div>
+ <div class="legend"><span style="color:var(--ok)">■ covered</span><span style="color:var(--bad)">■ missed</span><span style="color:#b66">▨ before tracker</span><span style="color:var(--warn)">▢ now</span><span style="color:var(--warn)">◌ chat was offline</span></div>
+ <p class="small" id="gapNote"></p>
+</section>
+
+<section class="card">
+ <h2>Reminders</h2>
+ <div class="alert hide" id="alertB">No message from you in over five minutes.</div>
+ <div class="sw"><span>Remind me after 5 minutes of silence</span><input type="checkbox" id="rm"></div>
+ <div class="sw"><span>Keep screen on</span><input type="checkbox" id="wl"></div>
+ <p class="small" id="remS"></p>
+ <div class="sug" id="sug"></div>
+ <p class="small hide" id="sugN">Suggestions are generic drafts. Copy one, edit it, and send it yourself. This app never posts for you.</p>
+</section>
+
+<section class="card">
+ <h2>Recent chat</h2>
+ <div class="chat" id="chat"><span class="mute">Nothing observed yet.</span></div>
+</section>
+
+<p class="small wide" style="text-align:center;padding:0 8px 8px">Read-only tracker. It watches public chat and never sends messages. This is not an official Twitch participation score; it only reflects what this device observed.</p>
+</main>
+
+<div class="bar-ctl">
+ <button id="bMain">Start tracking</button>
+ <button id="bReset" class="sec hide">Reset</button>
+</div>
+
+<script>
+"use strict";
+const W=300000,KEY="tcc.v1";
+const def=()=>({v:1,rev:0,channel:"",user:"",streamStart:"",minLen:1,t0:null,obsEff:0,status:"idle",pausedAt:null,pausedTotal:0,covered:{},chat:[],gaps:[],remind:false,keepAwake:false,lastOwn:null,activeSince:null,lastSeen:null});
+let S=def();
+try{const r=JSON.parse(localStorage.getItem(KEY)||"null");if(r&&r.v===1)S=Object.assign(def(),r)}catch(e){}
+const $=id=>document.getElementById(id);
+let ws=null,rt=null,tries=0,conn="offline",lastRemind=0,armT=null,wake=null;
+
+function save(){try{S.rev++;S.lastSeen=Date.now();localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function eff(){if(S.status==="idle"||S.t0==null)return 0;const ref=S.status==="paused"?S.pausedAt:Date.now();return Math.max(0,ref-S.t0-S.pausedTotal)}
+function merge(o){
+ const cov=Object.assign({},o.covered);for(const k in S.covered)cov[k]=cov[k]?Math.min(cov[k],S.covered[k]):S.covered[k];
+ const m=new Map();[...o.chat,...S.chat].forEach(x=>m.set(x.id,x));
+ const chat=[...m.values()].sort((a,b)=>a.ts-b.ts).slice(-120);
+ if(o.rev>S.rev)S=Object.assign(def(),o);
+ S.covered=cov;S.chat=chat;
+}
+addEventListener("storage",e=>{if(e.key!==KEY||!e.newValue)return;try{merge(JSON.parse(e.newValue));sync();render()}catch(x){}});
+
+/* gaps are stored in session (effective) time */
+function openGap(){if(S.status!=="active")return;const g=S.gaps[S.gaps.length-1];if(!g||g.e!=null)S.gaps.push({s:eff(),e:null})}
+function closeGap(){const g=S.gaps[S.gaps.length-1];if(g&&g.e==null)g.e=eff()}
+
+/* Twitch chat (anonymous, read-only) */
+function setConn(c){conn=c;render()}
+function disconnect(){clearTimeout(rt);if(ws){ws.onclose=null;try{ws.close()}catch(e){}ws=null}setConn("offline")}
+function retry(){if(S.status!=="active")return;openGap();setConn("reconnecting");clearTimeout(rt);rt=setTimeout(connect,Math.min(30000,1000*Math.pow(2,tries++)))}
+function connect(){
+ if(S.status!=="active"||!S.channel)return;
+ if(ws&&(ws.readyState===0||ws.readyState===1))return;
+ clearTimeout(rt);setConn(tries?"reconnecting":"connecting");
+ try{ws=new WebSocket("wss://irc-ws.chat.twitch.tv:443")}catch(e){return retry()}
+ const me=ws;
+ me.onopen=()=>{me.send("CAP REQ :twitch.tv/tags");me.send("PASS SCHMOOPIIE");me.send("NICK justinfan"+(10000+Math.floor(Math.random()*89999)));me.send("JOIN #"+S.channel)};
+ me.onmessage=ev=>{String(ev.data).split("\r\n").forEach(line=>{
+  if(!line)return;
+  if(line.startsWith("PING")){me.send("PONG :tmi.twitch.tv");return}
+  if(line.includes(" RECONNECT")){me.close();return}
+  if(/ JOIN #/.test(line)&&!/PRIVMSG/.test(line)){tries=0;closeGap();setConn("connected");save();return}
+  const m=line.match(/^(?:@(\S+) )?:([^!]+)![^ ]+ PRIVMSG #\S+ :(.*)$/);
+  if(m)onChat(m[1],m[2],m[3]);
+ })};
+ me.onclose=()=>{if(ws===me){ws=null;retry()}};
+ me.onerror=()=>{try{me.close()}catch(e){}};
+}
+function onChat(tagStr,nick,text){
+ const tags={};(tagStr||"").split(";").forEach(p=>{const i=p.indexOf("=");if(i>0)tags[p.slice(0,i)]=p.slice(i+1)});
+ const ts=+tags["tmi-sent-ts"]||Date.now();
+ const id=tags.id||ts+nick+text;
+ if(S.chat.some(x=>x.id===id))return;
+ const own=nick.toLowerCase()===S.user;
+ S.chat.push({id,ts,u:tags["display-name"]||nick,t:text,own});
+ if(S.chat.length>120)S.chat=S.chat.slice(-120);
+ if(own&&S.status==="active"&&text.trim().length>=S.minLen)markCovered(ts);
+ save();render();
+}
+function markCovered(ts){
+ const e=ts-S.t0-S.pausedTotal;if(e<0)return;
+ const i=Math.floor(e/W);
+ if(!S.covered[i])S.covered[i]=ts;
+ S.lastOwn=Math.max(S.lastOwn||0,ts);
+}
+
+/* controls */
+function clean(v){return v.trim().toLowerCase().replace(/^[#@]+/,"")}
+function start(){
+ const ch=clean($("ch").value),us=clean($("us").value);
+ if(!/^\w{3,25}$/.test(ch)||!/^\w{3,25}$/.test(us)){$("err").textContent="Enter a valid channel and username (letters, numbers, underscores).";return}
+ let t0=Date.now();const ss=$("ss").value;
+ if(ss){const t=new Date(ss).getTime();if(isNaN(t)||t>Date.now()){$("err").textContent="Stream start must be a past time.";return}t0=t}
+ $("err").textContent="";
+ S=Object.assign(def(),{channel:ch,user:us,streamStart:ss,minLen:Math.max(1,+$("ml").value||1),t0,obsEff:Date.now()-t0,status:"active",remind:S.remind,keepAwake:S.keepAwake,activeSince:Date.now()});
+ tries=0;openGap();save();connect();render();
+}
+function pause(){S.status="paused";S.pausedAt=Date.now();disconnect();save();render()}
+function resume(){S.pausedTotal+=Date.now()-S.pausedAt;S.pausedAt=null;S.status="active";S.activeSince=Date.now();tries=0;openGap();save();connect();render()}
+function reset(){disconnect();const k={channel:S.channel,user:S.user,minLen:S.minLen,remind:S.remind,keepAwake:S.keepAwake,streamStart:S.streamStart};S=Object.assign(def(),k);save();render()}
+function sync(){if(S.status==="active")connect();else disconnect()}
+$("bMain").onclick=()=>{S.status==="idle"?start():S.status==="active"?pause():resume()};
+$("bReset").onclick=()=>{
+ const b=$("bReset");
+ if(b.classList.contains("arm")){clearTimeout(armT);b.classList.remove("arm");reset();return}
+ b.classList.add("arm");b.textContent="Tap again to erase";armT=setTimeout(()=>{b.classList.remove("arm");render()},4000);
+};
+$("rm").onchange=e=>{S.remind=e.target.checked;if(S.remind&&"Notification"in window&&Notification.permission==="default")Notification.requestPermission();save();render()};
+$("wl").onchange=e=>{S.keepAwake=e.target.checked;save();wakeSync()};
+async function wakeSync(){try{if(S.keepAwake&&"wakeLock"in navigator&&!wake){wake=await navigator.wakeLock.request("screen");wake.onrelease=()=>{wake=null}}else if(!S.keepAwake&&wake){await wake.release();wake=null}}catch(e){}}
+
+/* calculations */
+function calc(){
+ const e=eff(),idx=Math.floor(e/W),done=idx;
+ let c=0;for(let i=0;i<idx;i++)if(S.covered[i])c++;
+ const cur=!!S.covered[idx];
+ const cov=c+(cur?1:0),counted=done+(cur?1:0);
+ const onTrack=counted>0&&cov*5>=counted*4;
+ const need=counted>0?Math.max(0,Math.ceil(4*counted-5*cov)):0;
+ const spare=onTrack?Math.max(0,Math.floor(1.25*cov-counted)):0;
+ return{e,idx,done,c,cur,cov,counted,missed:done-c,total:idx+1,onTrack,need,spare,pct:counted?cov/counted*100:null};
+}
+const f2=n=>String(n).padStart(2,"0");
+const hms=ms=>{const s=Math.floor(ms/1000);return f2(Math.floor(s/3600))+":"+f2(Math.floor(s/60)%60)+":"+f2(s%60)};
+
+function suggestions(){
+ const o=S.chat.filter(m=>!m.own).slice(-12),out=[];
+ const last=o.filter(m=>m.t.length>10).slice(-1)[0];
+ if(last){out.push("@"+last.u+" ha, I was thinking the same thing");
+  const w=last.t.split(/\s+/).filter(x=>x.length>4&&!/^[@!]/.test(x)).sort((a,b)=>b.length-a.length)[0];
+  if(w)out.push("Agree about "+w.replace(/[^\w'-]/g,"")+", what does everyone else think?")}
+ out.push("That was a great moment!","Still here and enjoying the stream");
+ return out.slice(0,4);
+}
+
+/* render */
+function render(){
+ const k=calc(),idle=S.status==="idle";
+ $("cConn").textContent={connected:"Chat connected",connecting:"Connecting",reconnecting:"Reconnecting",offline:"Chat offline"}[conn];
+ $("cConn").className="chip "+(conn==="connected"?"on":conn==="offline"?"":"warn");
+ $("cRun").textContent=idle?"Not started":S.status==="active"?"Tracking":"Paused";
+ $("cRun").className="chip "+(S.status==="active"?"on":S.status==="paused"?"warn":"");
+ $("setup").classList.toggle("hide",!idle);$("sumC").classList.toggle("hide",idle);
+ if(idle){["ch","us","ss"].forEach(id=>{const el=$(id),v={ch:S.channel,us:S.user,ss:S.streamStart}[id];if(document.activeElement!==el&&!el.value)el.value=v||""});if(document.activeElement!==$("ml"))$("ml").value=S.minLen}
+ else $("sum").textContent="#"+S.channel+" as "+S.user;
+ const b=$("bMain");b.textContent=idle?"Start tracking":S.status==="active"?"Pause":"Resume";b.className=S.status==="active"?"pause":"";
+ $("bReset").classList.toggle("hide",idle);
+ if(!$("bReset").classList.contains("arm"))$("bReset").textContent="Reset";
+ $("rm").checked=S.remind;$("wl").checked=S.keepAwake;
+
+ $("pct").textContent=k.pct==null?"–":Math.floor(k.pct)+"%";
+ $("barI").style.width=(k.pct||0)+"%";$("bar").classList.toggle("low",k.pct!=null&&!k.onTrack);
+ const v=$("verdict");
+ if(idle){v.textContent="Fill in the setup and start tracking.";v.className="verdict mute"}
+ else if(!k.counted){v.textContent="Waiting for your first message or the first finished window.";v.className="verdict mute"}
+ else if(k.onTrack){v.textContent="On track."+(k.spare?" You can miss "+k.spare+" more window"+(k.spare>1?"s":"")+" and stay at 80%.":" Don't miss the next window.");v.className="verdict ok"}
+ else{v.textContent="Below 80%. Cover the next "+k.need+" window"+(k.need>1?"s":"")+" in a row to reach it.";v.className="verdict bad"}
+ const pre=Math.floor((S.obsEff||0)/W);
+ $("basis").textContent=idle?"":S.streamStart?"Counting from the stream start you set. "+pre+" window"+(pre===1?"":"s")+" before tracking began count as missed.":"Counting from when tracking began. The stream may have started earlier, so this shows only what this tracker observed.";
+
+ $("sC").textContent=k.cov;$("sM").textContent=k.missed;$("sT").textContent=idle?0:k.total;$("sR").textContent=idle||!k.counted?"–":k.onTrack?"0":k.need;
+ $("el").textContent=hms(k.e);
+ const left=W-(k.e%W);
+ $("cd").textContent=idle?"--:--":f2(Math.floor(left/60000))+":"+f2(Math.floor(left/1000)%60);
+ $("winI").style.width=idle?"0":(100-left/W*100)+"%";
+ const cs=$("curState");cs.textContent=idle?"":k.cur?"Covered":"Not yet";cs.className="verdict "+(k.cur?"ok":"warn");
+
+ let h="",unk=0;
+ const gaps=S.gaps.filter(g=>((g.e==null?k.e:g.e)-g.s)>15000);
+ if(!idle)for(let i=0;i<k.total;i++){
+  let cl="";
+  if(i===k.idx)cl="n"+(k.cur?" c":"");
+  else if(S.covered[i])cl="c";
+  else if(i<pre)cl="u";
+  else if(gaps.some(g=>g.s<(i+1)*W&&(g.e==null?k.e:g.e)>i*W)){cl="x";unk++}
+  else cl="";
+  h+='<i class="'+cl+'" title="Window '+(i+1)+'"></i>';
+ }
+ $("strip").innerHTML=h;
+ const gm=gaps.reduce((a,g)=>a+((g.e==null?k.e:g.e)-g.s),0);
+ $("gapNote").textContent=gm?"Chat was not observed for about "+Math.max(1,Math.round(gm/60000))+" min. "+(unk?unk+" missed window"+(unk>1?"s":"")+" overlap that gap, so messages you sent then may be unrecorded.":"No missed windows overlap it."):"";
+
+ const base=Math.max(S.lastOwn||0,S.activeSince||0),idleMs=Date.now()-base;
+ const over=S.remind&&S.status==="active"&&idleMs>=W;
+ $("alertB").classList.toggle("hide",!over);
+ $("remS").textContent=!S.remind?"Reminders are off.":S.status!=="active"?"Reminders wait while tracking is paused or not started.":"Last message from you: "+(S.lastOwn?hms(Date.now()-S.lastOwn).replace(/^00:/,"")+" ago":"none seen yet")+".";
+ const showS=S.remind&&S.status==="active";
+ $("sugN").classList.toggle("hide",!showS);
+ if(showS){const s=suggestions().join("|");if($("sug").dataset.k!==s){$("sug").dataset.k=s;$("sug").innerHTML="";suggestions().forEach(t=>{const bt=document.createElement("button");bt.textContent=t;bt.onclick=()=>{try{navigator.clipboard.writeText(t);bt.textContent="Copied"}catch(e){}};$("sug").appendChild(bt)})}}else{$("sug").innerHTML="";$("sug").dataset.k=""}
+
+ const c=$("chat"),pin=c.scrollTop+c.clientHeight>=c.scrollHeight-30;
+ if(!S.chat.length)c.innerHTML='<span class="mute">Nothing observed yet.</span>';
+ else{c.innerHTML="";S.chat.slice(-50).forEach(m=>{const p=document.createElement("p");const n=document.createElement(m.own?"b":"span");n.textContent=m.u+": ";if(m.own)n.className="own";p.appendChild(n);p.appendChild(document.createTextNode(m.t));c.appendChild(p)});if(pin)c.scrollTop=c.scrollHeight}
+}
+
+function remTick(){
+ if(!S.remind||S.status!=="active")return;
+ const base=Math.max(S.lastOwn||0,S.activeSince||0),now=Date.now();
+ if(now-base>=W&&now-lastRemind>=W){
+  lastRemind=now;
+  try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(e){}
+  try{if("Notification"in window&&Notification.permission==="granted")new Notification("Time to chat",{body:"No message from you in 5 minutes."})}catch(e){}
+ }
+}
+let n=0;
+setInterval(()=>{render();remTick();if(++n%5===0&&S.status!=="idle")save()},1000);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){sync();wakeSync();render()}else if(S.status!=="idle")save()});
+addEventListener("pagehide",()=>{if(S.status!=="idle")save()});
+
+/* restore after refresh: record the time this page was not watching as a gap */
+if(S.status==="active"){
+ const away=S.lastSeen?Date.now()-S.lastSeen:0;
+ if(away>5000){S.gaps.push({s:Math.max(0,S.lastSeen-S.t0-S.pausedTotal),e:eff()})}
+ S.activeSince=Math.max(S.activeSince||0,Date.now()-0);
+ openGap();connect();
+}
+if(S.keepAwake)wakeSync();
+render();
+</script>
+</body>
+</html>
